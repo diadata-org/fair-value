@@ -7,19 +7,28 @@ on:
 
 permissions:
   contents: read
-  packages: write
+
+concurrency:
+  group: lumina-infra-push
+  cancel-in-progress: false
 
 jobs:
   push_images:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
 
-      # Get release tag
+      # Get release tag (only valid when run for a tag)
       - name: Get Release Tag
         run: |
+          case "$GITHUB_REF" in
+            refs/tags/*) ;;
+            *) echo "::error::This pipeline must run for a release tag, got $GITHUB_REF"; exit 1 ;;
+          esac
           RELEASE_TAG=${GITHUB_REF#refs/tags/}
-          echo "RELEASE_TAG=$RELEASE_TAG" >> $GITHUB_ENV
+          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
 
       # Configure AWS credentials and push to ECR
       - name: Configure AWS credentials
@@ -38,12 +47,48 @@ jobs:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
         run: |
           docker build -f build/Dockerfile-fairValueFeeder \
-            -t ${ECR_REGISTRY}/lumina/fair-value:${{ env.RELEASE_TAG }} .
-          docker push ${ECR_REGISTRY}/lumina/fair-value:${{ env.RELEASE_TAG }}
+            -t "${ECR_REGISTRY}/lumina/fair-value:${RELEASE_TAG}" .
+          docker push "${ECR_REGISTRY}/lumina/fair-value:${RELEASE_TAG}"
 
           echo "Pushed image to AWS ECR:"
-          echo "  ${ECR_REGISTRY}/lumina/fair-value:${{ env.RELEASE_TAG }}"
+          echo "  ${ECR_REGISTRY}/lumina/fair-value:${RELEASE_TAG}"
 
+      # Set up Docker Buildx for multi-arch builds
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      # Log in to Docker Hub
+      - name: Log in to Docker Hub
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          username: ${{ secrets.DOCKER_HUB_USERNAME }}
+          password: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
+
+      # Extract semantic version (remove 'v' prefix)
+      - name: Set SemVer tag
+        run: |
+          SEMVER_TAG=${RELEASE_TAG#v}
+          echo "SEMVER_TAG=$SEMVER_TAG" >> "$GITHUB_ENV"
+
+      # Build & push multi-arch image to Docker Hub.
+      # Runs BEFORE lumina-infra is checked out, so nothing from lumina-infra
+      # can end up in the build context. mode=min only caches the final image layers,
+      # which are public anyway; mode=max would publish every intermediate stage.
+      - name: Build & Push Multi-arch to Docker Hub
+        uses: docker/build-push-action@0a97817b6ade9f46837855d676c4cca3a2471fc9 # v4
+        timeout-minutes: 30
+        with:
+          context: .
+          file: build/Dockerfile-fairValueFeeder
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            diadata/fair-value:${{ env.SEMVER_TAG }}
+            ${{ !contains(env.SEMVER_TAG, '-') && 'diadata/fair-value:latest' || '' }}
+          cache-from: type=registry,ref=diadata/fair-value:buildcache
+          cache-to: type=registry,ref=diadata/fair-value:buildcache,mode=min
+
+      # lumina-infra is only checked out after all image builds are done
       - name: Checkout lumina-infra repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -66,7 +111,7 @@ jobs:
             if [ -f "$VALUES_FILE" ]; then
               echo "Updating $VALUES_FILE"
               sed -i "s|image: [^,]*|image: ${ECR_REGISTRY}/lumina/fair-value|" "$VALUES_FILE"
-              sed -i "s|tag: [^}]*|tag: ${{ env.RELEASE_TAG }}|" "$VALUES_FILE"
+              sed -i "s|tag: [^}]*|tag: ${RELEASE_TAG}|" "$VALUES_FILE"
             fi
           done
 
@@ -75,7 +120,7 @@ jobs:
 
           if ! git diff --quiet; then
             git add helmcharts/fair-value-feeders-aws/*/values.yaml
-            git commit -m "Release ${{ env.RELEASE_TAG }}: Update mainnet fair-value feeders"
+            git commit -m "Release ${RELEASE_TAG}: Update mainnet fair-value feeders"
             git push origin HEAD:master
             echo "Pushed updates to lumina-infra. ArgoCD will sync mainnet feeders automatically."
           else
@@ -84,40 +129,9 @@ jobs:
 
           cd ..
 
-      # Set up Docker Buildx for multi-arch builds
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-
-      # Log in to Docker Hub
-      - name: Log in to Docker Hub
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
-        with:
-          username: ${{ secrets.DOCKER_HUB_USERNAME }}
-          password: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
-
-      # Extract semantic version (remove 'v' prefix)
-      - name: Set SemVer tag
-        run: |
-          SEMVER_TAG=${RELEASE_TAG#v}
-          echo "SEMVER_TAG=$SEMVER_TAG" >> $GITHUB_ENV
-
-      # Build & push multi-arch image to Docker Hub
-      - name: Build & Push Multi-arch to Docker Hub
-        uses: docker/build-push-action@0a97817b6ade9f46837855d676c4cca3a2471fc9 # v4
-        timeout-minutes: 30
-        with:
-          context: .
-          file: build/Dockerfile-fairValueFeeder
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: |
-            diadata/fair-value:${{ env.SEMVER_TAG }}
-            ${{ !contains(env.SEMVER_TAG, '-') && 'diadata/fair-value:latest' || '' }}
-          cache-from: type=registry,ref=diadata/fair-value:buildcache
-          cache-to: type=registry,ref=diadata/fair-value:buildcache,mode=max
-
-      # Logout and cleanup
+      # Logout and cleanup, also when an earlier step failed
       - name: Logout and cleanup
+        if: always()
         run: |
           rm -rf lumina-infra
-          docker logout
+          docker logout || true
