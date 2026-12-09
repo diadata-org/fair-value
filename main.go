@@ -68,7 +68,7 @@ func main() {
 	}
 
 	metacontractData, err := models.MakeMetacontract(
-		utils.Getenv("METACONTRACT_ADDRESS", "0xBd82Fc0067CA5977b86c6EDB579f90DFcFb62D7d"),
+		utils.Getenv("METACONTRACT_ADDRESS", ""),
 		utils.Getenv("METACONTRACT_PRECISION", "18"),
 		utils.Getenv("METACONTRACT_NODE", ""),
 		utils.Getenv("METACONTRACT_NODE", ""),
@@ -78,7 +78,7 @@ func main() {
 	}
 
 	metacontractFV, err := models.MakeMetacontract(
-		utils.Getenv("METACONTRACT_FV_ADDRESS", "0x4fBe5844538e2C10151E1d10C9060c2Bb4c89DD9"),
+		utils.Getenv("METACONTRACT_FV_ADDRESS", ""),
 		utils.Getenv("METACONTRACT_FV_PRECISION", "18"),
 		utils.Getenv("METACONTRACT_FV_NODE", ""),
 		utils.Getenv("METACONTRACT_FV_NODE", ""),
