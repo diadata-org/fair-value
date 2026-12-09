@@ -3,7 +3,7 @@
          {
             "Symbol": "VUSD",
             "Feed_Type": "CONTRACT_EXCHANGE_RATE",
-            "Address": "0xC8317A10385BE07901A4c9ee3d06E1D83AE378c9",
+            "Address": "0x32e947FE3A8e978FBE1CEEab8d51bC7a9c881b3e",
             "Blockchain": "Ethereum",
             "Update_Seconds": 240,
             "Cap_USD_Value": 1.0,
