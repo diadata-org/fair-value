@@ -1,6 +1,6 @@
 module github.com/diadata-org/fair-value
 
-go 1.23.4
+go 1.26.11
 
 require (
 	github.com/ethereum/go-ethereum v1.16.3
