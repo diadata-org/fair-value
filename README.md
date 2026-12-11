@@ -148,6 +148,19 @@ To learn about DIA's oracle stacks, you can visit our documentation [here](https
 
 To report bugs or suggest enhancements, you can create a [Github Issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/creating-an-issue) in the repository.
 
+## CI/CD Workflows
+
+| Trigger | Workflow | Action |
+|---------|----------|--------|
+| PR opened/updated | pr-pipeline | Lint only |
+| Label `deploy-testnet` | pr-deploy-testnet | Build `commit-hash-<sha>`, update testnet feeders 301-305 |
+| Manual run (Actions tab) | pr-deploy-testnet | Same as the label, for the chosen branch |
+| Release `vX.Y.Z` published | release-pipeline | Push `vX.Y.Z` to AWS ECR and `X.Y.Z` to Docker Hub, update mainnet feeders 306, 307 |
+
+A merge to master does not build or deploy anything; mainnet changes only through a release.
+
+Jobs that build images or update feeders wait for maintainer approval. ECR tags are immutable, so re-running a job skips images that already exist.
+
 ## Contribution Guidelines
 
 Coming soon...
