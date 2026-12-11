@@ -47,12 +47,16 @@ jobs:
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
         run: |
-          docker build -f build/Dockerfile-fairValueFeeder \
-            -t "${ECR_REGISTRY}/lumina/fair-value:${RELEASE_TAG}" .
-          docker push "${ECR_REGISTRY}/lumina/fair-value:${RELEASE_TAG}"
-
-          echo "Pushed image to AWS ECR:"
-          echo "  ${ECR_REGISTRY}/lumina/fair-value:${RELEASE_TAG}"
+          # ECR tags are immutable, so an image that is already there (e.g. from
+          # an earlier attempt of this run) is skipped
+          IMAGE="${ECR_REGISTRY}/lumina/fair-value:${RELEASE_TAG}"
+          if docker manifest inspect "$IMAGE" > /dev/null 2>&1; then
+            echo "$IMAGE already exists in ECR, skipping build and push"
+            exit 0
+          fi
+          docker build -f build/Dockerfile-fairValueFeeder -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "Pushed $IMAGE"
 
       # Set up Docker Buildx for multi-arch builds
       - name: Set up Docker Buildx
@@ -133,7 +137,18 @@ jobs:
           if ! git diff --quiet; then
             git add helmcharts/fair-value-feeders-aws/*/values.yaml
             git commit -m "Release ${RELEASE_TAG}: Update mainnet fair-value feeders"
-            git push origin HEAD:master
+            for attempt in 1 2 3 4 5; do
+              if git push origin HEAD:master; then
+                break
+              fi
+              if [ "$attempt" -eq 5 ]; then
+                echo "::error::Push to lumina-infra still rejected after 5 attempts"
+                exit 1
+              fi
+              echo "Push rejected (lumina-infra master moved), rebasing and retrying (attempt $attempt)"
+              sleep $((attempt * 5))
+              git pull --rebase origin master
+            done
             echo "Pushed updates to lumina-infra. ArgoCD will sync mainnet feeders automatically."
           else
             echo "No changes to commit"
