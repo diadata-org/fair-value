@@ -92,8 +92,6 @@ jobs:
           tags: |
             diadata/fair-value:${{ env.SEMVER_TAG }}
             ${{ !contains(env.SEMVER_TAG, '-') && 'diadata/fair-value:latest' || '' }}
-          cache-from: type=registry,ref=diadata/fair-value:buildcache
-          cache-to: type=registry,ref=diadata/fair-value:buildcache,mode=min
 
       # Short-lived token from the lumina-infra GitHub App, limited to lumina-infra contents
       - name: Create lumina-infra app token
